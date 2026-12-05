@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label'
 import { toast } from '@/hooks/use-toast'
 import { VoteHistory } from '@/components/VoteHistory'
 import { CurrentVotes } from '@/components/CurrentVotes'
-import { getWeekStart, weekThursday } from '@/lib/week'
+import { formatWeekThursday, getWeekStart } from '@/lib/week'
 
 const Index = () => {
   const [userName, setUserName] = useState(
@@ -114,10 +114,10 @@ const Index = () => {
     }
   }
 
-  // The Thursday this week's votes are for; it moves on at midnight going
-  // into Friday, matching the server's week.
+  // The Thursday this week's votes are for, in London; it moves on at
+  // midnight going into Friday, matching the server's week.
   const getThisThursday = () =>
-    weekThursday(getWeekStart(new Date())).toLocaleDateString('en-US', {
+    formatWeekThursday(getWeekStart(new Date()), {
       month: 'long',
       day: 'numeric',
       year: 'numeric'

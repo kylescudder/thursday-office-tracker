@@ -1,6 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { weekThursday } from '@/lib/week'
+import { formatWeekThursday } from '@/lib/week'
 
 type VoteOption = 'yes' | 'no' | 'could-be-convinced'
 
@@ -39,7 +39,7 @@ const voteConfig = {
 export function VoteHistory({ weekHistory, loaded }: VoteHistoryProps) {
   // Each week is named by the Thursday its votes were for.
   const formatWeek = (weekStart: Date) =>
-    weekThursday(weekStart.getTime()).toLocaleDateString('en-US', {
+    formatWeekThursday(weekStart.getTime(), {
       weekday: 'short',
       month: 'short',
       day: 'numeric'
