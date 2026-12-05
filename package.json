@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "bun test ./server ./src",
+    "test:unit": "bun test ./src",
     "test:e2e": "bun e2e/run.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun server/migrate.ts",

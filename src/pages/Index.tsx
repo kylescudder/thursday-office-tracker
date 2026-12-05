@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label'
 import { toast } from '@/hooks/use-toast'
 import { VoteHistory } from '@/components/VoteHistory'
 import { CurrentVotes } from '@/components/CurrentVotes'
+import { getWeekStart, weekThursday } from '@/lib/week'
 
 const Index = () => {
   const [userName, setUserName] = useState(
@@ -113,18 +114,14 @@ const Index = () => {
     }
   }
 
-  const getThisThursday = () => {
-    const today = new Date()
-    const thursday = new Date(today)
-    const day = today.getDay()
-    const daysUntilThursday = (4 - day + 7) % 7
-    thursday.setDate(today.getDate() + daysUntilThursday)
-    return thursday.toLocaleDateString('en-US', {
+  // The Thursday this week's votes are for; it moves on at midnight going
+  // into Friday, matching the server's week.
+  const getThisThursday = () =>
+    weekThursday(getWeekStart(new Date())).toLocaleDateString('en-US', {
       month: 'long',
       day: 'numeric',
       year: 'numeric'
     })
-  }
 
   return (
     <div className='bg-background min-h-screen px-4 py-8 sm:px-6 lg:px-8'>
@@ -208,10 +205,16 @@ const Index = () => {
         </Card>
 
         {/* Current Week Votes */}
-        <CurrentVotes votes={currentWeekVotes} />
+        <CurrentVotes
+          votes={currentWeekVotes}
+          loaded={currentWeekVotesRaw !== undefined}
+        />
 
         {/* Vote History */}
-        <VoteHistory weekHistory={weekHistory} />
+        <VoteHistory
+          weekHistory={weekHistory}
+          loaded={weekHistoryRaw !== undefined}
+        />
       </div>
     </div>
   )

@@ -1,10 +1,11 @@
 import postgres from 'postgres'
 
-// Fixed past weeks (London midnight, which is UTC in late 2026), so history
-// screens look the same on every run. Names are fictional.
+// Fixed past weeks, so history screens look the same on every run. Each key is
+// the week's Friday at London midnight (23 October is still BST); the weeks
+// are for Thursday 29 October and Thursday 5 November. Names are fictional.
 const PREVIOUS_WEEKS = [
   {
-    weekStart: Date.parse('2026-10-26T00:00:00Z'),
+    weekStart: Date.parse('2026-10-23T00:00:00+01:00'),
     votes: [
       ['Sam Okafor', 'yes'],
       ['Priya Shah', 'no'],
@@ -13,7 +14,7 @@ const PREVIOUS_WEEKS = [
     ]
   },
   {
-    weekStart: Date.parse('2026-11-02T00:00:00Z'),
+    weekStart: Date.parse('2026-10-30T00:00:00Z'),
     votes: [
       ['Sam Okafor', 'no'],
       ['Priya Shah', 'yes'],
