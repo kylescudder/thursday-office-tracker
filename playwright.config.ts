@@ -14,15 +14,15 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
+  failOnFlakyTests: !!process.env.CI,
   retries: 0,
   timeout: 30_000,
   outputDir: 'test-results',
   reporter: [
     ['list'],
     ['html', { outputFolder: 'playwright-report', open: 'never' }],
-    ...(evidence
-      ? [['json', { outputFile: 'test-results/results.json' }] as const]
-      : [])
+    // Read by e2e/verify-results.ts after every full run.
+    ['json', { outputFile: 'test-results/results.json' }]
   ],
   use: {
     baseURL,
