@@ -20,6 +20,9 @@ test('restricted runtime can vote, read history and preserve data across restart
   const runtimeUrl = new URL(databaseUrl)
   runtimeUrl.username = 'office_tracker_test_runtime'
   const name = `ci-${crypto.randomUUID()}`
+  const teammate = `ci-${crypto.randomUUID()}`
+  // A Monday at London midnight, long before any current week.
+  const pastWeek = Date.parse('2020-01-06T00:00:00Z')
   const revision = 'c'.repeat(40)
   const environment: Record<string, string | undefined> = {
     ...process.env,
@@ -288,18 +291,31 @@ test('restricted runtime can vote, read history and preserve data across restart
     expect(persisted.some((vote: { name: string }) => vote.name === name)).toBe(
       true
     )
+    // Removing a vote (to change it) touches only that name in the current
+    // week: a teammate's vote and the same name's earlier weeks stay.
+    await request('/api/trpc/votes.add', 'POST', {
+      name: teammate,
+      option: 'no'
+    })
+    await owner`INSERT INTO votes (name, option, week_start, "timestamp")
+      VALUES (${name}, 'yes', ${pastWeek}, ${pastWeek + 3_600_000})`
     await request('/api/trpc/votes.remove', 'POST', { name })
-    const final = await request<{ votes: { name: string }[] }[]>(
-      '/api/trpc/votes.history'
+    const remaining = await request<{ name: string; option: string }[]>(
+      '/api/trpc/votes.current'
     )
+    expect(remaining.some((vote) => vote.name === name)).toBe(false)
+    expect(remaining.find((vote) => vote.name === teammate)?.option).toBe('no')
+    const final = await request<
+      { weekStart: number; votes: { name: string }[] }[]
+    >('/api/trpc/votes.history')
     expect(
-      final.some((week: { votes: { name: string }[] }) =>
-        week.votes.some((vote) => vote.name === name)
-      )
-    ).toBe(false)
+      final
+        .filter((week) => week.votes.some((vote) => vote.name === name))
+        .map((week) => week.weekStart)
+    ).toEqual([pastWeek])
   } finally {
     await stop()
-    await owner`DELETE FROM votes WHERE name = ${name}`
+    await owner`DELETE FROM votes WHERE name IN (${name}, ${teammate})`
     await owner.end({ timeout: 1 })
   }
 }, 30000)

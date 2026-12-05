@@ -60,7 +60,9 @@ test('a vote is not recorded without a name', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Sign me up' })).toBeEnabled()
 })
 
-test('a failed vote says so and is not shown as recorded', async ({ page }) => {
+test('a failed vote says so, is not shown as recorded and can be retried', async ({
+  page
+}) => {
   // A deliberate boundary: the vote request fails at the network.
   await page.route('**/api/trpc/votes.add**', (route) => route.abort())
 
@@ -75,6 +77,127 @@ test('a failed vote says so and is not shown as recorded', async ({ page }) => {
     squad(page).getByText('Riley Stone', { exact: true })
   ).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Sign me up' })).toBeEnabled()
+
+  // Once the network is back, the same vote goes through.
+  await page.unroute('**/api/trpc/votes.add**')
+  await page.getByRole('button', { name: 'Sign me up' }).click()
+  await expect(toast(page, 'Vote recorded!')).toBeVisible()
+  await expect(
+    squad(page).getByText('Riley Stone', { exact: true })
+  ).toBeVisible()
+})
+
+test('a failed vote change keeps the vote and can be retried', async ({
+  page
+}) => {
+  await page.goto('/')
+  await page.getByLabel('Your Name').fill('Casey Moore')
+  await page.getByRole('button', { name: 'No thank you' }).click()
+  await expect(
+    squad(page).getByText('Casey Moore', { exact: true })
+  ).toBeVisible()
+
+  // A deliberate boundary: removing the vote fails at the network.
+  await page.route('**/api/trpc/votes.remove**', (route) => route.abort())
+  await page.getByRole('button', { name: 'Change your vote' }).click()
+  await expect(
+    toast(page, 'Failed to change vote. Please try again.')
+  ).toBeVisible()
+  await expect(
+    squad(page).getByText('Casey Moore', { exact: true })
+  ).toBeVisible()
+
+  // The vote is still stored, not just still on screen.
+  await page.reload()
+  await expect(
+    squad(page).getByText('Casey Moore', { exact: true })
+  ).toBeVisible()
+  await expect(squad(page).getByText('No thank you 🏠')).toBeVisible()
+
+  await page.unroute('**/api/trpc/votes.remove**')
+  await page.getByRole('button', { name: 'Change your vote' }).click()
+  await expect(
+    squad(page).getByText('Casey Moore', { exact: true })
+  ).toHaveCount(0)
+  await expect(page.getByLabel('Your Name')).toHaveValue('Casey Moore')
+})
+
+test('changing a vote clears it until a new vote is cast, even after a reload', async ({
+  page
+}) => {
+  await page.goto('/')
+  await page.getByLabel('Your Name').fill('Drew Patel')
+  await page.getByRole('button', { name: 'Sign me up' }).click()
+  await expect(
+    squad(page).getByText('Drew Patel', { exact: true })
+  ).toBeVisible()
+
+  await page.getByRole('button', { name: 'Change your vote' }).click()
+  await expect(
+    squad(page).getByText('Drew Patel', { exact: true })
+  ).toHaveCount(0)
+
+  await page.reload()
+  await expect(page.getByLabel('Your Name')).toHaveValue('Drew Patel')
+  await expect(
+    squad(page).getByText('Drew Patel', { exact: true })
+  ).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'I could be convinced' })
+  ).toBeEnabled()
+
+  await page.getByRole('button', { name: 'I could be convinced' }).click()
+  await expect(squad(page).getByText('I could be convinced 👥')).toBeVisible()
+  await expect(
+    squad(page).getByText('Drew Patel', { exact: true })
+  ).toBeVisible()
+})
+
+test("a teammate's vote appears without refreshing", async ({
+  page,
+  browser
+}) => {
+  await page.goto('/')
+  await expect(
+    page.getByRole('heading', { name: 'Will you be in the office?' })
+  ).toBeVisible()
+
+  // A second person, in their own browser session, votes.
+  const teammate = await browser.newContext()
+  try {
+    const other = await teammate.newPage()
+    await other.goto(new URL('/', page.url()).toString())
+    await other.getByLabel('Your Name').fill('Quinn Hart')
+    await other.getByRole('button', { name: 'Sign me up' }).click()
+    await expect(toast(other, 'Vote recorded!')).toBeVisible()
+  } finally {
+    await teammate.close()
+  }
+
+  // The first page polls every 5 seconds, so allow one poll and some slack.
+  await expect(
+    squad(page).getByText('Quinn Hart', { exact: true })
+  ).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByLabel('Your Name')).toBeVisible()
+})
+
+test('a vote can be cast with the keyboard alone', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByLabel('Your Name')).toBeVisible()
+
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Toggle theme' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByLabel('Your Name')).toBeFocused()
+  await page.keyboard.type('Avery Cole')
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Sign me up' })).toBeFocused()
+  await page.keyboard.press('Enter')
+
+  await expect(toast(page, 'Vote recorded!')).toBeVisible()
+  await expect(
+    squad(page).getByText('Avery Cole', { exact: true })
+  ).toBeVisible()
 })
 
 test('a recorded vote and name survive a reload', async ({ page }) => {

@@ -70,8 +70,9 @@ async function startCluster() {
   const dataRoot = await mkdtemp(join(tmpdir(), 'office-tracker-e2e-'))
   const dataDir = join(dataRoot, 'data')
   const port = await freePort()
-  // Homebrew's postgres refuses to start without a valid locale in the environment.
-  const env = { ...process.env, LC_ALL: process.env.LC_ALL || 'en_US.UTF-8' }
+  // Postgres needs a locale it can load; a shell with no LANG/LC_* fails with
+  // "postmaster became multithreaded during startup". C is always available.
+  const env = { ...process.env, LC_ALL: 'C' }
 
   const initdb = await run(
     join(bin, 'initdb'),
@@ -167,13 +168,10 @@ async function main(): Promise<number> {
     await seedVotes(databaseUrl)
 
     const port = await freePort()
-    return await run(
+    const filters = process.argv.slice(2)
+    const status = await run(
       'node',
-      [
-        join(root, 'node_modules', '.bin', 'playwright'),
-        'test',
-        ...process.argv.slice(2)
-      ],
+      [join(root, 'node_modules', '.bin', 'playwright'), 'test', ...filters],
       {
         ...process.env,
         E2E_DATABASE_URL: databaseUrl,
@@ -181,6 +179,10 @@ async function main(): Promise<number> {
         E2E_BUN: process.execPath
       }
     )
+    if (status !== 0) return status
+    // A filtered run is a local shortcut; only a full run must meet the floor.
+    if (filters.length) return 0
+    return await run(process.execPath, ['e2e/verify-results.ts'])
   } finally {
     await cluster?.stop()
   }
