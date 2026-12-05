@@ -21,8 +21,9 @@ test('restricted runtime can vote, read history and preserve data across restart
   runtimeUrl.username = 'office_tracker_test_runtime'
   const name = `ci-${crypto.randomUUID()}`
   const teammate = `ci-${crypto.randomUUID()}`
-  // A Monday at London midnight, long before any current week.
-  const pastWeek = Date.parse('2020-01-06T00:00:00Z')
+  // A Friday at London midnight, long before any current week.
+  const pastWeek = Date.parse('2020-01-03T00:00:00Z')
+  const legacy = `ci-legacy-${crypto.randomUUID()}`
   const revision = 'c'.repeat(40)
   const environment: Record<string, string | undefined> = {
     ...process.env,
@@ -90,6 +91,23 @@ test('restricted runtime can vote, read history and preserve data across restart
       END IF;
     END $$`)
     await owner`ALTER ROLE office_tracker_test_runtime CONNECTION LIMIT 8`
+    // Start as a database from before the Thursday-week migration: votes keyed
+    // by their Monday at London midnight, including weeks with clock changes.
+    await owner.unsafe(`DROP SCHEMA IF EXISTS drizzle CASCADE;
+      DROP TABLE IF EXISTS votes`)
+    await owner.unsafe(
+      await Bun.file(
+        new URL('../drizzle/0000_baseline.sql', import.meta.url)
+      ).text()
+    )
+    const mondays = [
+      '2026-10-19T00:00:00+01:00', // BST throughout
+      '2026-10-26T00:00:00Z', // clocks went back on the Sunday before
+      '2027-03-29T00:00:00+01:00' // clocks went forward on the Sunday before
+    ].map(Date.parse)
+    for (const monday of mondays)
+      await owner`INSERT INTO votes (name, option, week_start, "timestamp")
+        VALUES (${legacy}, 'yes', ${monday}, ${monday + 3_600_000})`
     // Migrations are repeatable: the second run must be a no-op.
     for (let run = 0; run < 2; run++) {
       const migrate = Bun.spawn([process.execPath, 'server/migrate.ts'], {
@@ -101,7 +119,17 @@ test('restricted runtime can vote, read history and preserve data across restart
     }
     const [journal] =
       await owner`SELECT count(*)::int AS applied FROM drizzle.__drizzle_migrations`
-    expect(journal.applied).toBe(1)
+    expect(journal.applied).toBe(2)
+    // Each week moved to the Friday before, at London midnight: the same Thursday.
+    const moved = await owner`SELECT week_start FROM votes
+      WHERE name = ${legacy} ORDER BY week_start`
+    expect(
+      moved.map((row) => new Date(Number(row.week_start)).toISOString())
+    ).toEqual([
+      '2026-10-15T23:00:00.000Z',
+      '2026-10-22T23:00:00.000Z',
+      '2027-03-26T00:00:00.000Z'
+    ])
     await owner.unsafe(`
       GRANT CONNECT ON DATABASE office_tracker_test TO office_tracker_test_runtime;
       GRANT USAGE ON SCHEMA public TO office_tracker_test_runtime;
@@ -262,6 +290,7 @@ test('restricted runtime can vote, read history and preserve data across restart
     expect(
       votes.find((vote: { name: string }) => vote.name === name)?.option
     ).toBe('could-be-convinced')
+    // History holds previous weeks only; this week has its own card.
     const history = await request<{ votes: { name: string }[] }[]>(
       '/api/trpc/votes.history'
     )
@@ -269,6 +298,9 @@ test('restricted runtime can vote, read history and preserve data across restart
       history.some((week: { votes: { name: string }[] }) =>
         week.votes.some((vote) => vote.name === name)
       )
+    ).toBe(false)
+    expect(
+      history.some((week) => week.votes.some((vote) => vote.name === legacy))
     ).toBe(true)
     await request(
       '/api/trpc/votes.add',
@@ -315,7 +347,7 @@ test('restricted runtime can vote, read history and preserve data across restart
     ).toEqual([pastWeek])
   } finally {
     await stop()
-    await owner`DELETE FROM votes WHERE name IN (${name}, ${teammate})`
+    await owner`DELETE FROM votes WHERE name IN (${name}, ${teammate}, ${legacy})`
     await owner.end({ timeout: 1 })
   }
 }, 30000)

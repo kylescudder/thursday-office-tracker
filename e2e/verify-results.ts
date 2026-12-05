@@ -6,7 +6,7 @@ import { join } from 'node:path'
 
 // Raise this when tests are added; lowering it needs a reason in the PR.
 // Every test runs in both the desktop and mobile projects.
-const MINIMUM_TESTS = 22
+const MINIMUM_TESTS = 30
 
 type Results = {
   stats?: {
