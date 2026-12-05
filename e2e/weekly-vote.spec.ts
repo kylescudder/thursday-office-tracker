@@ -182,6 +182,13 @@ test("a teammate's vote appears without refreshing", async ({
 })
 
 test('a vote can be cast with the keyboard alone', async ({ page }) => {
+  // Earlier tests voted too; each test still starts with an empty current
+  // week (e2e/fixtures.ts), asked of the real API.
+  const current = await page.request.get('/api/trpc/votes.current')
+  expect(
+    ((await current.json()) as { result: { data: unknown[] } }).result.data
+  ).toEqual([])
+
   await page.goto('/')
   await expect(page.getByLabel('Your Name')).toBeVisible()
 
