@@ -1,5 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { formatWeekThursday } from '@/lib/week'
 
 type VoteOption = 'yes' | 'no' | 'could-be-convinced'
 
@@ -16,6 +17,8 @@ interface WeekData {
 
 interface VoteHistoryProps {
   weekHistory: WeekData[]
+  // False until the first response, so the empty state is never a guess.
+  loaded: boolean
 }
 
 const voteConfig = {
@@ -33,13 +36,14 @@ const voteConfig = {
   }
 }
 
-export function VoteHistory({ weekHistory }: VoteHistoryProps) {
-  const formatWeek = (date: Date) => {
-    const endDate = new Date(date)
-    endDate.setDate(date.getDate() + 6)
-
-    return `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} - ${endDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
-  }
+export function VoteHistory({ weekHistory, loaded }: VoteHistoryProps) {
+  // Each week is named by the Thursday its votes were for.
+  const formatWeek = (weekStart: Date) =>
+    formatWeekThursday(weekStart.getTime(), {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric'
+    })
 
   return (
     <Card className='shadow-(--shadow-card)'>
@@ -47,6 +51,9 @@ export function VoteHistory({ weekHistory }: VoteHistoryProps) {
         <CardTitle>Previous Weeks</CardTitle>
       </CardHeader>
       <CardContent className='space-y-6'>
+        {loaded && weekHistory.length === 0 && (
+          <p className='text-muted-foreground'>No previous weeks yet.</p>
+        )}
         {weekHistory.map((week, weekIdx) => {
           const groupedVotes = week.votes.reduce(
             (acc, vote) => {

@@ -11,6 +11,8 @@ interface Vote {
 
 interface CurrentVotesProps {
   votes: Vote[]
+  // False until the first response, so the empty state is never a guess.
+  loaded: boolean
 }
 
 const voteConfig = {
@@ -29,11 +31,7 @@ const voteConfig = {
   }
 }
 
-export function CurrentVotes({ votes }: CurrentVotesProps) {
-  if (votes.length === 0) {
-    return null
-  }
-
+export function CurrentVotes({ votes, loaded }: CurrentVotesProps) {
   const groupedVotes = votes.reduce(
     (acc, vote) => {
       if (!acc[vote.option]) {
@@ -51,6 +49,11 @@ export function CurrentVotes({ votes }: CurrentVotesProps) {
         <CardTitle>This Week's Squad</CardTitle>
       </CardHeader>
       <CardContent className='space-y-4'>
+        {loaded && votes.length === 0 && (
+          <p className='text-muted-foreground'>
+            No votes yet this week. Be the first!
+          </p>
+        )}
         {(Object.keys(voteConfig) as VoteOption[]).map((option) => {
           const optionVotes = groupedVotes[option] || []
           if (optionVotes.length === 0) return null

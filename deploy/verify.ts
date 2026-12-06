@@ -96,8 +96,9 @@ try {
   if (matches.length !== 1 || matches[0].option !== 'could-be-convinced')
     throw new Error('Vote was not stored correctly')
   const history = await query<{ votes: Vote[] }[]>('votes.history')
-  if (!history.some((week) => week.votes.some((entry) => entry.name === name)))
-    throw new Error('Vote history is missing the submission')
+  // The current week has its own card; history holds previous weeks only.
+  if (history.some((week) => week.votes.some((entry) => entry.name === name)))
+    throw new Error('Vote history includes the current week')
   await mutate('votes.add', { name, option: 'invalid' }, 400)
   await mutate('votes.remove', { name })
   const [remaining] =
