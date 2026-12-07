@@ -2,6 +2,17 @@ import { expect, test } from 'bun:test'
 import postgres from 'postgres'
 import { stallHealthQueries } from './postgres-proxy'
 
+// postgres.js queries are lazy thenables; Bun's expect(...).rejects can wait on
+// them forever, so await the query here and return its error code instead.
+async function errorCode(query: PromiseLike<unknown>) {
+  try {
+    await query
+  } catch (error) {
+    return (error as { code?: string }).code
+  }
+  throw new Error('Expected the query to fail')
+}
+
 test('restricted runtime can vote, read history and preserve data across restart', async () => {
   const databaseUrl = process.env.TEST_DATABASE_URL
   if (
@@ -149,9 +160,9 @@ test('restricted runtime can vote, read history and preserve data across restart
       expect(permissions.role).toBe('office_tracker_test_runtime')
       expect(permissions.can_create).toBe(false)
       // The migration journal is out of the runtime role's reach.
-      await expect(
-        runtime`SELECT hash FROM drizzle.__drizzle_migrations`
-      ).rejects.toMatchObject({ code: '42501' })
+      expect(
+        await errorCode(runtime`SELECT hash FROM drizzle.__drizzle_migrations`)
+      ).toBe('42501')
     } finally {
       await runtime.end({ timeout: 1 })
     }
