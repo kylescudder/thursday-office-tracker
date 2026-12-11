@@ -46,6 +46,12 @@ test('a teammate can vote for Thursday, see the squad and change their vote', as
 })
 
 test('a vote is not recorded without a name', async ({ page }) => {
+  // The check is in the browser: no vote request may reach the API.
+  let voteRequests = 0
+  page.on('request', (request) => {
+    if (request.url().includes('/api/trpc/votes.add')) voteRequests++
+  })
+
   await page.goto('/')
   await page.getByRole('button', { name: 'I could be convinced' }).click()
 
@@ -56,12 +62,16 @@ test('a vote is not recorded without a name', async ({ page }) => {
     page.getByRole('button', { name: 'I could be convinced' })
   ).toBeEnabled()
 
-  // A name made only of spaces counts as no name.
+  // A name made only of spaces counts as no name. Reload first so the earlier
+  // notification can't satisfy this check (only one is shown at a time).
+  await page.reload()
+  await expect(toast(page, 'Hold up!')).toHaveCount(0)
   await page.getByLabel('Your Name').fill('   ')
   await page.getByRole('button', { name: 'Sign me up' }).click()
-  await expect(toast(page, 'Hold up!').last()).toBeVisible()
+  await expect(toast(page, 'Hold up!')).toBeVisible()
   await expect(toast(page, 'Vote recorded!')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Sign me up' })).toBeEnabled()
+  expect(voteRequests).toBe(0)
 })
 
 test('a failed vote says so, is not shown as recorded and can be retried', async ({

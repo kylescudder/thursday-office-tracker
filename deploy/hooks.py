@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 """Office Tracker application-owned hooks for the installed deployment service."""
-from pathlib import Path
-
 import deploy_core as core
 
 NAME = 'office_tracker'
