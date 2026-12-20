@@ -1,20 +1,11 @@
 import '@tanstack/react-start/server-only'
-import { asc, and, desc, eq } from 'drizzle-orm'
+import { asc, and, desc, eq, lt } from 'drizzle-orm'
 import { db } from './database'
 import { votes } from './schema'
+import { getWeekStart } from '../lib/week'
 
 export const VOTE_OPTIONS = ['yes', 'no', 'could-be-convinced'] as const
 export type VoteOption = (typeof VOTE_OPTIONS)[number]
-
-// Get the start of the current week (Monday)
-function getWeekStart(date: Date): number {
-  const d = new Date(date)
-  const day = d.getDay()
-  const diff = d.getDate() - day + (day === 0 ? -6 : 1)
-  d.setDate(diff)
-  d.setHours(0, 0, 0, 0)
-  return d.getTime()
-}
 
 // Get current week's votes
 export async function getCurrentWeekVotes() {
@@ -31,11 +22,13 @@ export async function getCurrentWeekVotes() {
     .orderBy(asc(votes.timestamp))
 }
 
-// Get all votes grouped by week (newest first)
+// Get previous weeks' votes grouped by week (newest first). The current week
+// has its own card, so it is not part of the history.
 export async function getVoteHistory() {
   const allVotes = await db
     .select()
     .from(votes)
+    .where(lt(votes.weekStart, getWeekStart(new Date())))
     .orderBy(desc(votes.weekStart), asc(votes.timestamp))
 
   const weekMap = new Map<number, typeof allVotes>()
