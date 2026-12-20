@@ -39,6 +39,21 @@ export default tseslint.config(
     }
   },
   {
+    // Focused, skipped or placeholder tests would quietly drop coverage.
+    files: ['e2e/**', '**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'MemberExpression[property.name=/^(only|skip|todo|fixme|skipIf|todoIf)$/]',
+          message:
+            'Do not commit focused, skipped or placeholder tests; fix or remove the test.'
+        }
+      ]
+    }
+  },
+  {
     files: ['**/*.tsx'],
     plugins: { 'react-refresh': reactRefresh },
     rules: {

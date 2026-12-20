@@ -2,6 +2,17 @@ import { expect, test } from 'bun:test'
 import postgres from 'postgres'
 import { stallHealthQueries } from './postgres-proxy'
 
+// postgres.js queries are lazy thenables; Bun's expect(...).rejects can wait on
+// them forever, so await the query here and return its error code instead.
+async function errorCode(query: PromiseLike<unknown>) {
+  try {
+    await query
+  } catch (error) {
+    return (error as { code?: string }).code
+  }
+  throw new Error('Expected the query to fail')
+}
+
 test('restricted runtime can vote, read history and preserve data across restart', async () => {
   const databaseUrl = process.env.TEST_DATABASE_URL
   if (
@@ -12,10 +23,18 @@ test('restricted runtime can vote, read history and preserve data across restart
       'TEST_DATABASE_URL must name the isolated office_tracker_test database'
     )
   }
-  const owner = postgres(databaseUrl, { max: 2, onnotice: () => {} })
+  const owner = postgres(databaseUrl, {
+    max: 2,
+    connect_timeout: 2,
+    onnotice: () => {}
+  })
   const runtimeUrl = new URL(databaseUrl)
   runtimeUrl.username = 'office_tracker_test_runtime'
   const name = `ci-${crypto.randomUUID()}`
+  const teammate = `ci-${crypto.randomUUID()}`
+  // A Friday at London midnight, long before any current week.
+  const pastWeek = Date.parse('2020-01-03T00:00:00Z')
+  const legacy = `ci-legacy-${crypto.randomUUID()}`
   const revision = 'c'.repeat(40)
   const environment: Record<string, string | undefined> = {
     ...process.env,
@@ -83,6 +102,23 @@ test('restricted runtime can vote, read history and preserve data across restart
       END IF;
     END $$`)
     await owner`ALTER ROLE office_tracker_test_runtime CONNECTION LIMIT 8`
+    // Start as a database from before the Thursday-week migration: votes keyed
+    // by their Monday at London midnight, including weeks with clock changes.
+    await owner.unsafe(`DROP SCHEMA IF EXISTS drizzle CASCADE;
+      DROP TABLE IF EXISTS votes`)
+    await owner.unsafe(
+      await Bun.file(
+        new URL('../drizzle/0000_baseline.sql', import.meta.url)
+      ).text()
+    )
+    const mondays = [
+      '2026-10-19T00:00:00+01:00', // BST throughout
+      '2026-10-26T00:00:00Z', // clocks went back on the Sunday before
+      '2027-03-29T00:00:00+01:00' // clocks went forward on the Sunday before
+    ].map(Date.parse)
+    for (const monday of mondays)
+      await owner`INSERT INTO votes (name, option, week_start, "timestamp")
+        VALUES (${legacy}, 'yes', ${monday}, ${monday + 3_600_000})`
     // Migrations are repeatable: the second run must be a no-op.
     for (let run = 0; run < 2; run++) {
       const migrate = Bun.spawn([process.execPath, 'server/migrate.ts'], {
@@ -94,7 +130,17 @@ test('restricted runtime can vote, read history and preserve data across restart
     }
     const [journal] =
       await owner`SELECT count(*)::int AS applied FROM drizzle.__drizzle_migrations`
-    expect(journal.applied).toBe(1)
+    expect(journal.applied).toBe(2)
+    // Each week moved to the Friday before, at London midnight: the same Thursday.
+    const moved = await owner`SELECT week_start FROM votes
+      WHERE name = ${legacy} ORDER BY week_start`
+    expect(
+      moved.map((row) => new Date(Number(row.week_start)).toISOString())
+    ).toEqual([
+      '2026-10-15T23:00:00.000Z',
+      '2026-10-22T23:00:00.000Z',
+      '2027-03-26T00:00:00.000Z'
+    ])
     await owner.unsafe(`
       GRANT CONNECT ON DATABASE office_tracker_test TO office_tracker_test_runtime;
       GRANT USAGE ON SCHEMA public TO office_tracker_test_runtime;
@@ -103,6 +149,7 @@ test('restricted runtime can vote, read history and preserve data across restart
     `)
     const runtime = postgres(runtimeUrl.toString(), {
       max: 1,
+      connect_timeout: 2,
       onnotice: () => {}
     })
     try {
@@ -113,9 +160,9 @@ test('restricted runtime can vote, read history and preserve data across restart
       expect(permissions.role).toBe('office_tracker_test_runtime')
       expect(permissions.can_create).toBe(false)
       // The migration journal is out of the runtime role's reach.
-      await expect(
-        runtime`SELECT hash FROM drizzle.__drizzle_migrations`
-      ).rejects.toMatchObject({ code: '42501' })
+      expect(
+        await errorCode(runtime`SELECT hash FROM drizzle.__drizzle_migrations`)
+      ).toBe('42501')
     } finally {
       await runtime.end({ timeout: 1 })
     }
@@ -254,6 +301,7 @@ test('restricted runtime can vote, read history and preserve data across restart
     expect(
       votes.find((vote: { name: string }) => vote.name === name)?.option
     ).toBe('could-be-convinced')
+    // History holds previous weeks only; this week has its own card.
     const history = await request<{ votes: { name: string }[] }[]>(
       '/api/trpc/votes.history'
     )
@@ -261,6 +309,9 @@ test('restricted runtime can vote, read history and preserve data across restart
       history.some((week: { votes: { name: string }[] }) =>
         week.votes.some((vote) => vote.name === name)
       )
+    ).toBe(false)
+    expect(
+      history.some((week) => week.votes.some((vote) => vote.name === legacy))
     ).toBe(true)
     await request(
       '/api/trpc/votes.add',
@@ -283,18 +334,31 @@ test('restricted runtime can vote, read history and preserve data across restart
     expect(persisted.some((vote: { name: string }) => vote.name === name)).toBe(
       true
     )
+    // Removing a vote (to change it) touches only that name in the current
+    // week: a teammate's vote and the same name's earlier weeks stay.
+    await request('/api/trpc/votes.add', 'POST', {
+      name: teammate,
+      option: 'no'
+    })
+    await owner`INSERT INTO votes (name, option, week_start, "timestamp")
+      VALUES (${name}, 'yes', ${pastWeek}, ${pastWeek + 3_600_000})`
     await request('/api/trpc/votes.remove', 'POST', { name })
-    const final = await request<{ votes: { name: string }[] }[]>(
-      '/api/trpc/votes.history'
+    const remaining = await request<{ name: string; option: string }[]>(
+      '/api/trpc/votes.current'
     )
+    expect(remaining.some((vote) => vote.name === name)).toBe(false)
+    expect(remaining.find((vote) => vote.name === teammate)?.option).toBe('no')
+    const final = await request<
+      { weekStart: number; votes: { name: string }[] }[]
+    >('/api/trpc/votes.history')
     expect(
-      final.some((week: { votes: { name: string }[] }) =>
-        week.votes.some((vote) => vote.name === name)
-      )
-    ).toBe(false)
+      final
+        .filter((week) => week.votes.some((vote) => vote.name === name))
+        .map((week) => week.weekStart)
+    ).toEqual([pastWeek])
   } finally {
     await stop()
-    await owner`DELETE FROM votes WHERE name = ${name}`
+    await owner`DELETE FROM votes WHERE name IN (${name}, ${teammate}, ${legacy})`
     await owner.end({ timeout: 1 })
   }
 }, 30000)

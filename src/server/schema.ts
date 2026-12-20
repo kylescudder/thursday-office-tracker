@@ -16,7 +16,8 @@ export const votes = pgTable(
     option: text('option', {
       enum: ['yes', 'no', 'could-be-convinced']
     }).notNull(),
-    // Millisecond epochs; well within Number's safe range.
+    // Millisecond epochs; well within Number's safe range. A week is keyed by
+    // its Friday at London midnight (see src/lib/week.ts).
     weekStart: bigint('week_start', { mode: 'number' }).notNull(),
     timestamp: bigint('timestamp', { mode: 'number' }).notNull()
   },
