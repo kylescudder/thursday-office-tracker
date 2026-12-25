@@ -137,9 +137,7 @@ const Index = () => {
         {/* Main Voting Card */}
         <Card className='border-2 shadow-(--shadow-card)'>
           <CardHeader>
-            <CardTitle className='text-2xl'>
-              Will you be in the office?
-            </CardTitle>
+            <CardTitle>Will you be in the office?</CardTitle>
             <CardDescription>
               Plan Thursday together and see who’s coming in.
             </CardDescription>
